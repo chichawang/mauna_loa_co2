@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      const savedScheme = localStorage.getItem("color-scheme");
+      if (savedScheme === "light" || savedScheme === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = savedScheme;
+      }
+      const qLang = new URLSearchParams(location.search).get("lang");
+      const savedLang = qLang === "en" || qLang === "zh-Hant" || qLang === "zh"
+        ? (qLang === "en" ? "en" : "zh-Hant")
+        : localStorage.getItem("mlo_co2_lang");
+      if (savedLang === "en" || savedLang === "zh-Hant") {
+        document.documentElement.lang = savedLang;
+      }
+    } catch {}
+  </script>
+  <title>Mauna Loa 大氣 CO₂ 濃度趨勢與推估 | NOAA GML 離線版</title>
+  <meta name="description" content="讀取 NOAA Mauna Loa 每日背景二氧化碳資料 (co2_daily_mlo.txt)，依 mlo.html 7 年滑動季節循環方法計算月均與去季節化趨勢，並於瀏覽器推估未來 CO₂ 濃度。">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content" data-i18n="skipLink">跳至主要內容</a>
+
+  <header class="site-header">
+    <div class="container header-bar">
+      <div class="brand-group">
+        <h1 data-i18n="appTitle">Mauna Loa 大氣 CO₂ 濃度趨勢與推估</h1>
+        <span id="data-source-badge" class="badge-source" role="status" aria-live="polite" data-i18n="loading">載入資料中…</span>
+        <span id="coverage-meta-text" class="meta-inline"></span>
+      </div>
+
+      <div class="header-actions" data-i18n-aria="headerActionsAria" aria-label="資料同步與顯示設定">
+        <span id="sync-status-text" class="sync-status-inline" role="status" aria-live="polite"></span>
+
+        <button type="button" id="sync-noaa-btn" class="btn btn-primary btn-small">
+          <span aria-hidden="true">↻</span> <span data-i18n="syncBtn">同步 NOAA</span>
+        </button>
+
+        <details class="tools-menu" id="file-tools-menu">
+          <summary class="btn btn-small" data-i18n="fileMenu">檔案 ▾</summary>
+          <div class="tools-dropdown">
+            <label class="dropdown-item" for="local-file-input">
+              <span aria-hidden="true">📂</span> <span data-i18n="loadLocalTxt">載入本機 .txt 檔</span>
+              <input type="file" id="local-file-input" accept=".txt,.csv,text/plain" class="sr-only">
+            </label>
+            <button type="button" id="download-raw-btn" class="dropdown-item">
+              <span aria-hidden="true">⬇</span> <span data-i18n="downloadRawTxt">下載原始 .txt</span>
+            </button>
+          </div>
+        </details>
+
+        <button type="button" id="lang-toggle-btn" class="btn btn-small lang-toggle" aria-label="Switch to English">EN</button>
+
+        <button type="button" id="theme-toggle-btn" class="btn btn-icon btn-small theme-toggle" data-i18n-aria="themeToggleAria" aria-label="切換深淺色主題">
+          <span class="theme-opt theme-opt-to-dark">
+            <span aria-hidden="true">🌙</span>
+            <span class="sr-only" data-i18n="switchToDark">切換至深色模式</span>
+          </span>
+          <span class="theme-opt theme-opt-to-light">
+            <span aria-hidden="true">☀️</span>
+            <span class="sr-only" data-i18n="switchToLight">切換至淺色模式</span>
+          </span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="container main-layout">
+    <!-- Hero Primary Time-Series Chart Section -->
+    <section class="panel hero-panel" aria-labelledby="main-chart-heading">
+      <div class="metric-strip" data-i18n-aria="metricStripAria" aria-label="核心觀測與推估摘要">
+        <div class="metric-item">
+          <span class="metric-label" data-i18n="kpiDailyLabel">最新日測</span>
+          <strong class="metric-val" id="kpi-daily-val">—</strong>
+          <span class="metric-sub" id="kpi-daily-sub" data-i18n="loading">載入中…</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label" data-i18n="kpiMonthlyLabel">最新完整月均</span>
+          <strong class="metric-val" id="kpi-monthly-val">—</strong>
+          <span class="metric-sub" id="kpi-monthly-sub" data-i18n="loading">載入中…</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label" data-i18n="kpiDeseasLabel">7 年去季節趨勢</span>
+          <strong class="metric-val" id="kpi-deseas-val">—</strong>
+          <span class="metric-sub" id="kpi-deseas-sub" data-i18n="loading">載入中…</span>
+        </div>
+        <div class="metric-item metric-item-accent">
+          <span class="metric-label" id="kpi-forecast-label">+10 年後推估</span>
+          <strong class="metric-val" id="kpi-forecast-val">—</strong>
+          <span class="metric-sub" id="kpi-forecast-sub" data-i18n="loading">載入中…</span>
+        </div>
+      </div>
+
+      <div class="hero-toolbar">
+        <div class="preset-group" role="group" data-i18n-aria="rangePresetsAria" aria-label="時間範圍預設">
+          <h2 id="main-chart-heading" class="sr-only" data-i18n="mainChartHeading">Mauna Loa 大氣 CO₂ 歷史觀測與未來推估時序圖</h2>
+          <button type="button" class="chip-btn" data-range="31d" data-i18n="range31d">近 31 天</button>
+          <button type="button" class="chip-btn" data-range="1y" data-i18n="range1y">近 1 年</button>
+          <button type="button" class="chip-btn" data-range="5y" data-i18n="range5y">近 5 年</button>
+          <button type="button" class="chip-btn" data-range="all_hist" data-i18n="rangeAllHist">完整歷史</button>
+          <button type="button" class="chip-btn is-active" data-range="15y_forecast" data-i18n="range15yForecast">近 15 年 + 推估</button>
+          <button type="button" class="chip-btn" data-range="all_forecast" data-i18n="rangeAllForecast">全期 + 推估</button>
+        </div>
+
+        <div class="chart-actions">
+          <button type="button" id="reset-zoom-btn" class="btn btn-small" data-i18n="resetZoom">重置縮放</button>
+          <button type="button" id="export-png-btn" class="btn btn-small" data-i18n="exportPng">下載 PNG</button>
+        </div>
+      </div>
+
+      <div class="canvas-stage hero-stage" id="main-chart-stage">
+        <canvas id="main-chart" role="img" data-i18n-aria="mainChartAria" aria-label="Mauna Loa 大氣二氧化碳濃度歷史觀測與未來推估互動圖表"></canvas>
+        <div id="main-tooltip" class="chart-tooltip" hidden></div>
+      </div>
+
+      <div class="hero-footer">
+        <form class="series-toggles" data-i18n-aria="layerTogglesAria" aria-label="圖層顯示切換">
+          <label class="check-label">
+            <input type="checkbox" id="toggle-daily" class="visually-hidden" checked>
+            <span><i class="swatch swatch-daily" aria-hidden="true"></i><span data-i18n="layerDaily">每日背景</span></span>
+          </label>
+          <label class="check-label">
+            <input type="checkbox" id="toggle-weekly" class="visually-hidden" checked>
+            <span><i class="swatch swatch-weekly" aria-hidden="true"></i><span data-i18n="layerWeekly">週平均</span></span>
+          </label>
+          <label class="check-label">
+            <input type="checkbox" id="toggle-monthly" class="visually-hidden" checked>
+            <span><i class="swatch swatch-monthly" aria-hidden="true"></i><span data-i18n="layerMonthly">月平均 (紅/藍內插)</span></span>
+          </label>
+          <label class="check-label">
+            <input type="checkbox" id="toggle-deseas" class="visually-hidden" checked>
+            <span><i class="swatch swatch-deseas" aria-hidden="true"></i><span data-i18n="layerDeseas">去季節趨勢</span></span>
+          </label>
+          <label class="check-label">
+            <input type="checkbox" id="toggle-forecast" class="visually-hidden" checked>
+            <span><i class="swatch swatch-forecast" aria-hidden="true"></i><span data-i18n="layerForecast">未來推估與 95% 區間</span></span>
+          </label>
+        </form>
+        <span class="chart-hint" data-i18n="chartHint">滾輪縮放・左鍵拖曳平移・雙擊重置</span>
+      </div>
+    </section>
+
+    <!-- Tabbed Secondary Views -->
+    <section class="tabs-section" data-i18n-aria="tabsSectionAria" aria-label="進階分析與資料分頁">
+      <div class="tablist scroller" focusgroup="tablist nomemory" role="tablist" data-i18n-aria="tabsSectionAria" aria-label="進階分析與資料分頁">
+        <button type="button" role="tab" id="tab-forecast" aria-selected="true" focusgroupstart data-i18n="tabForecast">未來推估設定與查詢</button>
+        <button type="button" role="tab" id="tab-diagnostics" aria-selected="false" data-i18n="tabDiagnostics">季節循環與年增率</button>
+        <button type="button" role="tab" id="tab-table" aria-selected="false" data-i18n="tabTable">觀測與推估資料表</button>
+        <button type="button" role="tab" id="tab-method" aria-selected="false" data-i18n="tabMethod">NOAA 平均與方法說明</button>
+      </div>
+
+      <div class="tabpanels">
+        <!-- Tab 1: Forecast Controls, Target Lookup & Milestones -->
+        <div role="tabpanel" id="panel-forecast" aria-labelledby="tab-forecast">
+          <div class="tabpanel-inner">
+            <div class="panel-header">
+              <div>
+                <h2 data-i18n="forecastHeading">未來濃度推估參數與里程碑</h2>
+                <p class="panel-desc" data-i18n="forecastDesc">調整訓練視窗、推估模型或加減速情境時，上方主時序圖會即時同步更新。</p>
+              </div>
+              <div id="backtest-badge" class="validation-badge" aria-live="polite" data-i18n="backtestLoading">回測計算中…</div>
+            </div>
+
+            <div class="forecast-grid">
+              <form class="controls-card" onsubmit="return false;">
+                <div class="control-field">
+                  <label for="train-window-select" data-i18n="trainWindowLabel">訓練資料視窗</label>
+                  <select id="train-window-select">
+                    <option value="10" data-i18n="train10y">近 10 年觀測</option>
+                    <option value="15" selected data-i18n="train15y">近 15 年觀測（建議基準）</option>
+                    <option value="30" data-i18n="train30y">近 30 年觀測</option>
+                    <option value="all" data-i18n="trainAll">全部完整紀錄（1974–至今）</option>
+                  </select>
+                </div>
+
+                <div class="control-field">
+                  <label for="model-mode-select" data-i18n="modelModeLabel">推估情境模型</label>
+                  <select id="model-mode-select">
+                    <option value="quadratic" selected data-i18n="modeQuadratic">歷史趨勢加速（二次趨勢 + 4 階諧波）</option>
+                    <option value="linear" data-i18n="modeLinear">固定目前年增率（線性趨勢 + 4 階諧波）</option>
+                    <option value="custom" data-i18n="modeCustom">自訂減碳 / 排放加速度情境</option>
+                  </select>
+                </div>
+
+                <div class="control-field">
+                  <label for="horizon-select" data-i18n="horizonLabel">推估未來年數</label>
+                  <select id="horizon-select">
+                    <option value="5" data-i18n="horizon5y">+5 年</option>
+                    <option value="10" selected data-i18n="horizon10y">+10 年</option>
+                    <option value="25" data-i18n="horizon25y">+25 年（至 2051）</option>
+                    <option value="35" data-i18n="horizon35y">+35 年（至 2061）</option>
+                  </select>
+                </div>
+
+                <div class="control-field control-field-wide">
+                  <div class="slider-header">
+                    <label for="accel-slider" data-i18n="accelSliderLabel">自訂年增率加速度 (Δg, ppm/yr²)</label>
+                    <output id="accel-output" for="accel-slider">0.000 ppm/yr²</output>
+                  </div>
+                  <input type="range" id="accel-slider" min="-0.15" max="0.10" step="0.005" value="0">
+                  <div class="slider-scale">
+                    <span data-i18n="sliderMinLabel">-0.15（強減碳趨緩）</span>
+                    <span data-i18n="sliderMidLabel">0.00（維持線性）</span>
+                    <span data-i18n="sliderMaxLabel">+0.10（排放加速）</span>
+                  </div>
+                </div>
+
+                <div class="equation-box" id="equation-summary" data-i18n="equationLoading">模型擬合方程式計算中…</div>
+              </form>
+
+              <div class="lookup-card">
+                <h3 data-i18n="lookupHeading">指定未來年月濃度查詢</h3>
+                <div class="lookup-inputs">
+                  <div class="control-field">
+                    <label for="target-year-select" data-i18n="targetYearLabel">目標年份</label>
+                    <select id="target-year-select"></select>
+                  </div>
+                  <div class="control-field">
+                    <label for="target-month-select" data-i18n="targetMonthLabel">目標月份</label>
+                    <select id="target-month-select">
+                      <option value="1" data-i18n="m1">1 月</option>
+                      <option value="2" data-i18n="m2">2 月</option>
+                      <option value="3" data-i18n="m3">3 月</option>
+                      <option value="4" data-i18n="m4">4 月</option>
+                      <option value="5" selected data-i18n="m5Peak">5 月（季節峰值）</option>
+                      <option value="6" data-i18n="m6">6 月</option>
+                      <option value="7" data-i18n="m7">7 月</option>
+                      <option value="8" data-i18n="m8">8 月</option>
+                      <option value="9" data-i18n="m9Trough">9 月（季節谷底）</option>
+                      <option value="10" data-i18n="m10">10 月</option>
+                      <option value="11" data-i18n="m11">11 月</option>
+                      <option value="12" data-i18n="m12">12 月</option>
+                    </select>
+                  </div>
+                </div>
+                <div id="target-lookup-result" class="lookup-result" aria-live="polite" data-i18n="calculating">計算中…</div>
+              </div>
+            </div>
+
+            <div class="milestones-section">
+              <h3 data-i18n="milestonesHeading">關鍵濃度門檻預計突破時間</h3>
+              <div class="milestones-grid" id="milestones-grid"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Diagnostic Secondary Charts -->
+        <div role="tabpanel" id="panel-diagnostics" aria-labelledby="tab-diagnostics" hidden="until-found">
+          <div class="tabpanel-inner">
+            <div class="secondary-grid">
+              <article class="diag-card">
+                <div class="panel-header">
+                  <div>
+                    <h2 data-i18n="seasonalHeading">7 年滑動平均季節循環比較 (Jan–Dec)</h2>
+                    <p class="panel-desc" data-i18n="seasonalDesc">比較最初 7 年、中期 7 年與最近 7 年的去趨勢月別季節振幅（5 月高峰、9–10 月低谷）。</p>
+                  </div>
+                </div>
+                <div class="canvas-stage canvas-stage-sm" id="seasonal-chart-stage">
+                  <canvas id="seasonal-chart" role="img" data-i18n-aria="seasonalChartAria" aria-label="不同時期7年平均季節循環曲線比較圖"></canvas>
+                  <div id="seasonal-tooltip" class="chart-tooltip" hidden></div>
+                </div>
+              </article>
+
+              <article class="diag-card">
+                <div class="panel-header">
+                  <div>
+                    <h2 data-i18n="growthHeading">歷年與推估 CO₂ 年增率 (ppm/yr)</h2>
+                    <p class="panel-desc" data-i18n="growthDesc">依去季節化年均變化顯示年際波動與未來推估年增率走勢。</p>
+                  </div>
+                </div>
+                <div class="canvas-stage canvas-stage-sm" id="growth-chart-stage">
+                  <canvas id="growth-chart" role="img" data-i18n-aria="growthChartAria" aria-label="歷年與推估二氧化碳年增率柱狀圖"></canvas>
+                  <div id="growth-tooltip" class="chart-tooltip" hidden></div>
+                </div>
+              </article>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Responsive Data Explorer Table -->
+        <div role="tabpanel" id="panel-table" aria-labelledby="tab-table" hidden="until-found">
+          <div class="tabpanel-inner">
+            <div class="panel-header">
+              <div>
+                <h2 data-i18n="tableHeading">觀測與推估數據明細表</h2>
+                <p class="panel-desc" data-i18n="tableDesc">支援關鍵字年份篩選、窄螢幕自動卡片化排版與 CSV 匯出。</p>
+              </div>
+              <div class="table-controls">
+                <div class="preset-group" role="group" data-i18n-aria="tableViewsAria" aria-label="資料表檢視切換">
+                  <button type="button" class="chip-btn is-active" data-table-view="forecast" data-i18n="tableViewForecast">未來推估月別表</button>
+                  <button type="button" class="chip-btn" data-table-view="monthly" data-i18n="tableViewMonthly">NOAA 月平均與趨勢</button>
+                  <button type="button" class="chip-btn" data-table-view="daily" data-i18n="tableViewDaily">最新 365 筆每日觀測</button>
+                </div>
+                <div class="table-filter-group">
+                  <label for="table-filter-input" class="sr-only" data-i18n="tableFilterLabel">篩選年份或日期</label>
+                  <input type="search" id="table-filter-input" data-i18n-placeholder="tableFilterPlaceholder" placeholder="篩選年份/日期 (如 2030)" autocomplete="off">
+                  <button type="button" id="export-csv-btn" class="btn btn-small" data-i18n="exportCsv">匯出 CSV</button>
+                </div>
+              </div>
+            </div>
+
+            <div tabindex="0" role="region" aria-labelledby="data-table-caption" class="table-wrapper">
+              <table id="data-table">
+                <caption id="data-table-caption">未來推估月別 CO₂ 濃度明細</caption>
+                <thead id="data-table-head"></thead>
+                <tbody id="data-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 4: NOAA Methodology & Formula Details -->
+        <div role="tabpanel" id="panel-method" aria-labelledby="tab-method" hidden="until-found">
+          <div class="tabpanel-inner">
+            <div class="method-content">
+              <div class="method-col">
+                <h3 data-i18n-html="methodCol1Title">1. NOAA <code>mlo.html</code> 平均準則</h3>
+                <ul data-i18n-html="methodCol1List">
+                  <li><strong>每日背景觀測</strong>：直接解析 <code>co2_daily_mlo.txt</code> 經背景大氣篩選之乾空氣莫耳分率 (ppm，WMO X2019 尺度)。</li>
+                  <li><strong>週平均 (Weekly)</strong>：依照 <code>weekly.html</code>，計算每個週日至週六 (Sunday–Saturday UTC) 有效日測的算術平均。</li>
+                  <li><strong>月平均中心化修正</strong>：於全期日資料擬合 3 次多項式 + 4 階諧波曲線，將當月觀測日校正至月中時間點 <code>y + (m - 0.5)/12</code>，消除缺測日分布不均的斜率偏差。</li>
+                  <li><strong>缺測月份內插（藍點）</strong>：如 <code>1975-12</code> 無日測資料，依相鄰月份之去季節殘差線性內插並以藍點標示。</li>
+                  <li><strong>Maunakea 替代觀測</strong>：2022/11/29–2023/07 因火山噴發改於 Maunakea 觀測，圖中以淡底區塊標示。</li>
+                </ul>
+              </div>
+              <div class="method-col">
+                <h3 data-i18n-html="methodCol2Title">2. 7 年滑動去季節化與未來推估</h3>
+                <ul data-i18n-html="methodCol2List">
+                  <li><strong>7 年滑動季節循環</strong>：先以 2×12 中心化移動平均分離趨勢，再以目標月份為中心取前後共 <strong>7 年（84 個月）</strong>計算各月平均季節偏差；紀錄最初與最後 3.5 年依 <code>mlo.html</code> 固定取首 7 年與末 7 年視窗。</li>
+                  <li><strong>純前端未來推估</strong>：於指定訓練視窗上以普通最小平方法 (OLS) 擬合二階/線性趨勢與 4 階諧波，並依歷史多年殘差估計含年際持續性之 <strong>95% 預測區間</strong>。</li>
+                  <li><strong>36 個月樣本外回測</strong>：保留最後 36 個完整月份作為驗證集，自動輸出實證 <code>RMSE</code>、<code>MAE</code> 與 <code>R²</code>。</li>
+                  <li><strong>離線與 GitHub Pages 支援</strong>：內建原始純文字快照，雙擊 <code>index.html</code> 即可離線開啟，連網時可透過 CORS 即時同步最新資料。</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer container">
+    <p data-i18n-html="footerLine">
+      資料來源：<a href="https://gml.noaa.gov/webdata/ccgg/trends/co2/co2_daily_mlo.txt" target="_blank" rel="noopener noreferrer">NOAA GML Daily CO₂</a>
+      ｜ 平均準則：<a href="https://gml.noaa.gov/ccgg/trends/mlo.html" target="_blank" rel="noopener noreferrer">NOAA Trends in CO₂ (mlo.html)</a>
+      ｜ 純 HTML / CSS / JS 離線應用
+    </p>
+  </footer>
+
+  <script src="./co2_daily_snapshot.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

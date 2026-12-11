@@ -1,0 +1,18 @@
+{
+  "name": "Mauna Loa CO₂ 觀測視覺化與未來濃度推估",
+  "short_name": "CO₂ Trends",
+  "description": "離線與線上同步的 NOAA Mauna Loa 大氣二氧化碳日測資料視覺化、7年滑動去季節化分析與未來濃度推估儀表板",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b1220",
+  "theme_color": "#0f4c81",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%230f4c81'/%3E%3Cstop offset='1' stop-color='%230b7a75'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='128' height='128' rx='24' fill='url(%23g)'/%3E%3Cpath d='M18 92 Q42 74 62 78 T110 30' fill='none' stroke='%23ffffff' stroke-width='8' stroke-linecap='round'/%3E%3Cpath d='M18 96 Q40 84 62 72 T110 38' fill='none' stroke='%23ff8a65' stroke-width='4' stroke-linecap='round' stroke-dasharray='6 6'/%3E%3Ctext x='20' y='44' fill='%23ffffff' font-family='system-ui,sans-serif' font-weight='700' font-size='26'%3ECO%E2%82%82%3C/text%3E%3C/svg%3E",
+      "sizes": "128x128",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
